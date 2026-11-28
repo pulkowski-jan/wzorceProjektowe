@@ -49,7 +49,7 @@ REST API do rezerwowania biletów na wydarzenia (koncerty spektakle itp.)
 
        Obsłużyć zdarzenia finansowe i automatyczną zmianę stanu rezerwacji na opłaconą po zarejestrowaniu pełnej wpłaty.
 
-- [ ] Asynchroniczne wygasanie nieopłaconych rezerwacji
+- [X] Asynchroniczne wygasanie nieopłaconych rezerwacji
 
       "cronjob" anulujący rezerwacje przekraczające limit czasu na płatność.
 

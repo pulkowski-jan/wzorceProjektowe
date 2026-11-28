@@ -20,3 +20,9 @@ spring:
 
 server:
   port: 8081
+
+reservation:
+  payment-timeout: PT30M
+  expiry:
+    enabled: true
+    interval: PT2M

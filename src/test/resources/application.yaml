@@ -7,3 +7,8 @@ spring:
       schema-locations: classpath:schema.sql
   profiles:
     active: test
+
+reservation:
+  payment-timeout: PT30M
+  expiry:
+    enabled: false

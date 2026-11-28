@@ -12,6 +12,7 @@ import pl.edu.uj.student.wzorceprojektowe.shared.exception.NotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
 
 @RestController
 @RequestMapping("/reservations")
@@ -22,6 +23,11 @@ public class ReservationController {
   @PostMapping
   public Reservation create(@RequestBody CreateReservationRequest request) {
     return service.create(request);
+  }
+
+  @PostMapping("/{id}/cancel")
+  public Reservation cancel(@PathVariable String id) {
+    return service.changeItemsStatus(id, ReservationStatus.CANCELED);
   }
 
   @GetMapping("/{id}")

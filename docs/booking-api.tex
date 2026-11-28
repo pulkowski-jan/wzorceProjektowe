@@ -86,6 +86,8 @@ Rezerwacja przechowuje UUID klienta.
     \hline
     \texttt{/reservations} & \texttt{GET} & Zwraca rezerwacje klienta wskazanego wymaganym parametrem \texttt{clientId}. \\
     \hline
+    \texttt{/reservations/\{id\}/cancel} & \texttt{POST} & Anuluje rezerwację: wszystkie jej pozycje przechodzą do \texttt{CANCELED}, a zarezerwowane sztuki wracają do ofert. Nie przyjmuje treści; zwraca zaktualizowaną rezerwację. \\
+    \hline
   \end{tabularx}
   \caption{Endpointy API rezerwacji (\texttt{/reservations})}
   \label{tab:reservation-endpoints}
@@ -141,7 +143,7 @@ Każda zmiana statusu zwiększa wersję rezerwacji i aktualizuje \texttt{lastMod
     \hline
     \textbf{Endpoint} & \textbf{Kod odpowiedzi} & \textbf{Opis} \\
     \hline
-    Wszystkie & 200 OK & Utworzona lub odczytana rezerwacja, albo lista rezerwacji klienta. \\
+    Wszystkie & 200 OK & Utworzona, odczytana lub anulowana rezerwacja, albo lista rezerwacji klienta. \\
     \hline
     \texttt{POST /reservations} & 400 Bad Request & Brak pozycji, błędny UUID, niepoprawna ilość, przekroczenie zakresu sumy ilości lub naruszenie reguły uczestników (zła liczba, pusta lub zbyt długa nazwa, uczestnicy przy ofercie \texttt{NONE} lub \texttt{GROUP}).\\
     \hline
@@ -150,6 +152,8 @@ Każda zmiana statusu zwiększa wersję rezerwacji i aktualizuje \texttt{lastMod
     Wszystkie & 404 Not Found & Wskazany klient, oferta lub rezerwacja nie istnieje. \\
     \hline
     \texttt{POST /reservations} & 409 Conflict & Niedostateczny zapas lub konflikt wersji oferty. \\
+    \hline
+    \texttt{POST /reservations/\{id\}/cancel} & 409 Conflict & Rezerwacja jest już opłacona lub anulowana (ponowne anulowanie też kończy się błędem 409 i nie zwraca zapasu drugi raz). \\
     \hline
   \end{tabularx}
   \caption{Kody odpowiedzi endpointów rezerwacji}
@@ -176,9 +180,34 @@ Każda zmiana statusu zwiększa wersję rezerwacji i aktualizuje \texttt{lastMod
     Płatność (\texttt{PAID}) zapasu nie zmienia.
 \end{itemize}
 
+\subsection{Wygasanie nieopłaconych rezerwacji}
+
+Rezerwacja, która nie została opłacona w limicie czasu od utworzenia
+(\texttt{createTimestamp}), jest automatycznie anulowana, a jej sztuki wracają do ofert.
+Robi to cykliczne zadanie w tle (\texttt{ReservationExpiryScheduler}), które wywołuje
+\texttt{ReservationExpiryService}.
+
+\begin{itemize}
+  \item \textbf{Konfiguracja} (\texttt{application.yaml}, czasy w formacie ISO-8601):
+    \texttt{reservation.payment-timeout} -- limit na płatność, domyślnie \texttt{PT30M};
+    \texttt{reservation.expiry.interval} -- odstęp między uruchomieniami, domyślnie \texttt{PT2M};
+    \texttt{reservation.expiry.enabled} -- wyłącznik zadania, domyślnie \texttt{true}
+    (testy go wyłączają, żeby zadanie w tle nie zmieniało ich danych).
+  \item \textbf{Wybór}: zadanie bierze rezerwacje o statusie \texttt{RESERVED}, utworzone
+    wcześniej niż limit czasu temu. Rezerwacje opłacone i anulowane nie są ruszane.
+  \item \textbf{Anulowanie}: każda rezerwacja jest anulowana w osobnej transakcji tą samą
+    operacją co \texttt{POST /reservations/\{id\}/cancel}, więc zapas wraca tak samo
+    i co najwyżej raz. Błąd jednej rezerwacji nie przerywa pozostałych.
+  \item \textbf{Wyścig z płatnością}: zmiana statusu najpierw blokuje rezerwację,
+    więc płatność i wygaśnięcie tej samej rezerwacji są szeregowane i wygrywa dokładnie jedno.
+    Jeśli wygaśnięcie wygrało, późniejsza płatność nie może zmienić statusu i jest
+    wycofywana tak samo jak każda płatność, której nie da się zaksięgować.
+  \item \textbf{Uruchomienia}: opóźnienie stałe (\texttt{fixedDelay}), więc kolejne
+    uruchomienia nie nakładają się.
+\end{itemize}
+
 \subsection{Konfiguracja i ograniczenia}
 
-
-\paragraph{Zakres}: statusy, edycja uczestników po utworzeniu rezerwacji, płatności,
-    wygasanie, konkretne miejsca oraz oferty
-    zależne nie są zaimplementowane. Ponowiony \texttt{POST} tworzy kolejny koszyk.
+\paragraph{Zakres}: edycja uczestników po utworzeniu rezerwacji, konkretne miejsca
+    oraz oferty zależne nie są zaimplementowane. Anulowanie opłaconej rezerwacji
+    (zwrot pieniędzy) nie jest obsługiwane. Ponowiony \texttt{POST} tworzy kolejny koszyk.

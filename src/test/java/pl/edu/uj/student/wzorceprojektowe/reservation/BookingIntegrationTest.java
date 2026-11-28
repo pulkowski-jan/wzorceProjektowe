@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import pl.edu.uj.student.wzorceprojektowe.offer.repository.OfferRepository;
 import pl.edu.uj.student.wzorceprojektowe.reservation.exception.ReservationNotFoundException;
+import pl.edu.uj.student.wzorceprojektowe.reservation.expiry.ReservationExpiryService;
 import pl.edu.uj.student.wzorceprojektowe.reservation.model.CreateReservationRequest;
 import pl.edu.uj.student.wzorceprojektowe.reservation.repository.ReservationRepository;
 import pl.edu.uj.student.wzorceprojektowe.reservation.service.ReservationService;
@@ -26,6 +27,7 @@ import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,6 +66,8 @@ class BookingIntegrationTest {
   private ReservationRepository reservations;
   @Autowired
   private ReservationService service;
+  @Autowired
+  private ReservationExpiryService expiry;
   private MockMvc mvc;
 
   @BeforeEach
@@ -812,6 +816,149 @@ class BookingIntegrationTest {
     assertThat(loaded.get("items").get(0).get("participants")).isEmpty();
     assertThat(loaded.get("items").get(0).get("offerSnapshot").get("participantMode").asString())
         .isEqualTo("NONE");
+  }
+
+  @Test
+  void cancelEndpointCancelsEveryItemAndGivesTicketsBack() throws Exception {
+    String a = createOffer(5);
+    String b = createOffer(3);
+    String id = reserve(createClient(), item(a, 2) + "," + item(b, 1));
+
+    JsonNode cancelled = response(post("/reservations/{id}/cancel", id), null, 200);
+
+    assertThat(cancelled.get("id").asString()).isEqualTo(id);
+    assertThat(cancelled.get("status").asString()).isEqualTo("CANCELED");
+    for (JsonNode line : cancelled.get("items")) {
+      assertThat(line.get("orderItemReservationStatus").asString()).isEqualTo("CANCELED");
+    }
+    assertThat(response(get("/reservations/{id}", id), null, 200)).isEqualTo(cancelled);
+    assertThat(stock(a)).isEqualTo(5);
+    assertThat(stock(b)).isEqualTo(3);
+  }
+
+  @Test
+  void cancelEndpointRejectsASecondCancellationAndKeepsStockUntouched() throws Exception {
+    String offer = createOffer(5);
+    String id = reserve(createClient(), item(offer, 2));
+    response(post("/reservations/{id}/cancel", id), null, 200);
+
+    response(post("/reservations/{id}/cancel", id), null, 409);
+
+    assertThat(stock(offer)).isEqualTo(5);
+  }
+
+  @Test
+  void cancelEndpointRejectsAPaidReservation() throws Exception {
+    String offer = createOffer(5);
+    String id = reserve(createClient(), item(offer, 2));
+    service.changeItemsStatus(id, ReservationStatus.PAID);
+
+    response(post("/reservations/{id}/cancel", id), null, 409);
+
+    assertThat(response(get("/reservations/{id}", id), null, 200).get("status").asString())
+        .isEqualTo("PAID");
+    assertThat(stock(offer)).isEqualTo(3);
+  }
+
+  @Test
+  void cancelEndpointForAnUnknownReservationIsNotFound() throws Exception {
+    response(post("/reservations/{id}/cancel", UUID.randomUUID().toString()), null, 404);
+  }
+
+  private void makeOlder(String reservationId, Duration age) {
+    jdbc.update(
+        "UPDATE reservation SET create_timestamp = ? WHERE id = ?",
+        Instant.now().minus(age).toEpochMilli(),
+        reservationId);
+  }
+
+  @Test
+  void expiryCancelsOnlyUnpaidReservationsPastTheTimeLimitAndReleasesTheirStock()
+      throws Exception {
+    String offer = createOffer(10);
+    String client = createClient();
+    String fresh = reserve(client, item(offer, 1));
+    String almostDue = reserve(client, item(offer, 2));
+    String overdue = reserve(client, item(offer, 3));
+    String overduePaid = reserve(client, item(offer, 1));
+    makeOlder(almostDue, Duration.ofMinutes(29));
+    makeOlder(overdue, Duration.ofMinutes(31));
+    makeOlder(overduePaid, Duration.ofMinutes(31));
+    service.changeItemsStatus(overduePaid, ReservationStatus.PAID);
+    assertThat(stock(offer)).isEqualTo(3);
+
+    int expired = expiry.expireUnpaid(Instant.now());
+
+    assertThat(expired).isEqualTo(1);
+    assertThat(service.findById(overdue).status()).isEqualTo(ReservationStatus.CANCELED);
+    assertThat(service.findById(fresh).status()).isEqualTo(ReservationStatus.RESERVED);
+    assertThat(service.findById(almostDue).status()).isEqualTo(ReservationStatus.RESERVED);
+    assertThat(service.findById(overduePaid).status()).isEqualTo(ReservationStatus.PAID);
+    assertThat(stock(offer)).isEqualTo(6);
+  }
+
+  @Test
+  void expiryIsIdempotentAndSkipsAlreadyCancelledReservations() throws Exception {
+    String offer = createOffer(5);
+    String client = createClient();
+    String manuallyCancelled = reserve(client, item(offer, 1));
+    String overdue = reserve(client, item(offer, 2));
+    makeOlder(manuallyCancelled, Duration.ofHours(1));
+    makeOlder(overdue, Duration.ofHours(1));
+    service.changeItemsStatus(manuallyCancelled, ReservationStatus.CANCELED);
+
+    assertThat(expiry.expireUnpaid(Instant.now())).isEqualTo(1);
+    assertThat(expiry.expireUnpaid(Instant.now())).isZero();
+
+    assertThat(stock(offer)).isEqualTo(5);
+  }
+
+  @Test
+  void expiryJudgesAgeAgainstTheGivenInstant() throws Exception {
+    String offer = createOffer(5);
+    String id = reserve(createClient(), item(offer, 2));
+
+    assertThat(expiry.expireUnpaid(Instant.now())).isZero();
+    assertThat(expiry.expireUnpaid(Instant.now().plus(Duration.ofMinutes(31)))).isEqualTo(1);
+
+    assertThat(service.findById(id).status()).isEqualTo(ReservationStatus.CANCELED);
+    assertThat(stock(offer)).isEqualTo(5);
+  }
+
+  @Test
+  void expiryAndPaymentRacingForTheSameReservationHaveExactlyOneWinner() throws Exception {
+    String offer = createOffer(5);
+    String id = reserve(createClient(), item(offer, 2));
+    makeOlder(id, Duration.ofHours(1));
+    CountDownLatch start = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      Future<Integer> expiring =
+          executor.submit(() -> {
+            start.await(10, TimeUnit.SECONDS);
+            return expiry.expireUnpaid(Instant.now());
+          });
+      Future<Boolean> paying =
+          executor.submit(() -> {
+            start.await(10, TimeUnit.SECONDS);
+            try {
+              service.changeItemsStatus(id, ReservationStatus.PAID);
+              return true;
+            } catch (RequestConflictException e) {
+              return false;
+            }
+          });
+      start.countDown();
+      int expired = expiring.get(30, TimeUnit.SECONDS);
+      boolean paid = paying.get(30, TimeUnit.SECONDS);
+
+      assertThat(paid ? 0 : 1).as("exactly one of payment and expiry wins").isEqualTo(expired);
+      ReservationStatus status = service.findById(id).status();
+      assertThat(status)
+          .isEqualTo(paid ? ReservationStatus.PAID : ReservationStatus.CANCELED);
+      assertThat(stock(offer)).isEqualTo(paid ? 3 : 5);
+    } finally {
+      start.countDown();
+    }
   }
 
   private int offerVersion(String offerId) throws Exception {

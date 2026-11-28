@@ -36,6 +36,12 @@ public class ReservationRepository {
       SET status = ?, offer_items_data = ?, version = version + 1, last_modified_timestamp = ?
       WHERE id = ?
       """;
+  private static final String SELECT_UNPAID_IDS_CREATED_BEFORE_TEMPLATE =
+      """
+      SELECT id FROM reservation
+      WHERE status = 'RESERVED' AND create_timestamp < ?
+      ORDER BY create_timestamp, id
+      """;
   private static final String SELECT_BY_ID_TEMPLATE = "SELECT * FROM reservation WHERE id = ?";
   private static final String SELECT_BY_CLIENT_ID_TEMPLATE =
       "SELECT * FROM reservation WHERE client_id = ? ORDER BY create_timestamp, id";
@@ -91,6 +97,11 @@ public class ReservationRepository {
     if (updated != 1) {
       throw new IllegalStateException("Reservation disappeared during creation: " + id);
     }
+  }
+
+  public List<String> findUnpaidIdsCreatedBefore(Instant cutoff) {
+    return jdbc.queryForList(
+        SELECT_UNPAID_IDS_CREATED_BEFORE_TEMPLATE, String.class, cutoff.toEpochMilli());
   }
 
   public Optional<Reservation> findById(String id) {

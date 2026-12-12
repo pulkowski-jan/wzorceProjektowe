@@ -14,9 +14,16 @@ import java.util.List;
 public record CreateReservationRequest(String clientId, List<Item> items) {
   public record Item(
       String offerId,
-      @JsonDeserialize(using = QuantityDeserializer.class) Integer quantity, List<Participant> participants) {
+      @JsonDeserialize(using = QuantityDeserializer.class) Integer quantity,
+      List<Participant> participants,
+      List<String> seats) {
     public Item {
       participants = participants == null ? List.of() : Collections.unmodifiableList(participants);
+      seats = seats == null ? List.of() : Collections.unmodifiableList(seats);
+    }
+
+    public Item(String offerId, Integer quantity, List<Participant> participants) {
+      this(offerId, quantity, participants, null);
     }
   }
 

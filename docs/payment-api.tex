@@ -26,9 +26,11 @@ Identyfikator należy zastąpić identyfikatorem rzeczywistej rezerwacji.
 \subsubsection{Zasady rozliczenia}
 
 Kwota musi odpowiadać pełnej wartości rezerwacji. Wartość każdej
-pozycji to cena jednostkowa z chwili rezerwacji pomnożona przez liczbę
-sztuk; kwota do zapłaty jest sumą wartości wszystkich pozycji.
-Przykładowo trzy bilety po 10,00 PLN wymagają płatności 30,00 PLN.
+pozycji to pole \texttt{amount} pozycji (\hyperref[schema:order-item]{obiekt OrderItem}),
+czyli cena jednostkowa z chwili rezerwacji pomnożona przez liczbę
+sztuk, pomniejszona o zniżki; kwota do zapłaty jest sumą wartości wszystkich pozycji.
+Przykładowo trzy bilety po 10,00 PLN wymagają płatności 30,00 PLN, a dwa bilety po 100,00 PLN
+ze zniżką 20\% na jeden z nich -- 180,00 PLN.
 Wpłata mniejsza lub większa od tej wartości jest odrzucana.
 
 Wszystkie pozycje muszą mieć tę samą walutę, zgodną z walutą wpłaty.

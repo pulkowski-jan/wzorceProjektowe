@@ -77,6 +77,7 @@ class BookingIntegrationTest {
     jdbc.update("DELETE FROM reservation");
     jdbc.update("DELETE FROM client");
     jdbc.update("DELETE FROM offer");
+    jdbc.update("DELETE FROM seat");
     jdbc.update("DELETE FROM vendor");
   }
 
@@ -579,16 +580,16 @@ class BookingIntegrationTest {
             .get("id")
             .asString();
     assertThatThrownBy(
-            () ->
-                jdbc.update(
-                    """
-                        INSERT INTO payment
-                          (id, reservation_id, amount, currency, payment_method,
-                           payment_method_details, payment_timestamp)
-                        VALUES (?, ?, '10.00', 'PLN', 'GOLD', '{}', 0)
-                        """,
-                    UUID.randomUUID().toString(),
-                    id))
+        () ->
+            jdbc.update(
+                """
+                    INSERT INTO payment
+                      (id, reservation_id, amount, currency, payment_method,
+                       payment_method_details, payment_timestamp)
+                    VALUES (?, ?, '10.00', 'PLN', 'GOLD', '{}', 0)
+                    """,
+                UUID.randomUUID().toString(),
+                id))
         .isInstanceOf(DataAccessException.class);
     jdbc.update(
         """
@@ -600,16 +601,16 @@ class BookingIntegrationTest {
         UUID.randomUUID().toString(),
         id);
     assertThat(
-            jdbc.queryForObject(
-                "SELECT payment_method FROM payment WHERE reservation_id = ?",
-                String.class,
-                id))
+        jdbc.queryForObject(
+            "SELECT payment_method FROM payment WHERE reservation_id = ?",
+            String.class,
+            id))
         .isEqualTo("CARD");
     assertThat(
-            jdbc.queryForObject(
-                "SELECT payment_method_details FROM payment WHERE reservation_id = ?",
-                String.class,
-                id))
+        jdbc.queryForObject(
+            "SELECT payment_method_details FROM payment WHERE reservation_id = ?",
+            String.class,
+            id))
         .contains("4111111111111111");
   }
 

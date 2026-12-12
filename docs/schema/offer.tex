@@ -15,7 +15,9 @@ Jeżeli typ pola nie jest podany to jest to string.
   "description": "Opis oferty",
   "quantity": "Liczba możliwych sprzedaży oferty -- liczba całkowita",
   "version": "Wersja oferty -- liczba całkowita",
-  "participantMode": "NONE", "NAMED" lub "GROUP" -- domyślnie "NONE"
+  "participantMode": "NONE", "NAMED" lub "GROUP" -- domyślnie "NONE",
+  "seatMode": "NONE" lub "REQUIRED" -- domyślnie "NONE",
+  "derivativeInfo": null lub obiekt DerivativeInfo -- null oznacza ofertę zwykłą
 }
 \end{verbatim}
 \caption{Obiekt Offer}
@@ -30,3 +32,41 @@ Pole \texttt{participantMode} określa, jakich danych uczestników wymaga rezerw
 \end{itemize}
 Brak pola oznacza \texttt{NONE}.
 Tryb ustawia się przy tworzeniu oferty i nie można go później zmienić.
+
+\begin{figure}[H]
+\label{schema:derivative-info}
+\begin{verbatim}
+{
+  "parentId": "UUID oferty bazowej",
+  "discount": null lub {"percentOff": "procent zniżki, 0 < x <= 100"},
+  "seats": null lub [{"label": "1A", "available": true}, ...]
+}
+\end{verbatim}
+\caption{Obiekt DerivativeInfo}
+\end{figure}
+
+Pole \texttt{seatMode} oferty bazowej określa, czy bilety sprzedaje się z miejscami:
+\begin{itemize}
+  \item \texttt{NONE} -- bilety sprzedają się swobodnie do wyczerpania zapasu; oferta nie może
+    mieć pul miejsc,
+  \item \texttt{REQUIRED} -- każdy sprzedany bilet wymaga dokładnie jednego miejsca z pul miejsc
+    tej oferty, więc liczba sprzedanych miejsc jest równa liczbie sprzedanych biletów.
+\end{itemize}
+Brak pola oznacza \texttt{NONE}. Tryb ustawia się przy tworzeniu oferty bazowej i nie można go
+później zmienić; oferta pochodna zawsze ma \texttt{NONE}.
+
+Oferta z polem \texttt{derivativeInfo} jest ofertą pochodną jednej oferty bazowej.
+Rodzaj oferty wynika z zawartości:
+\begin{itemize}
+  \item \texttt{seats} -- pula miejsc (np. tańsze i droższe miejsca to dwie osobne oferty pochodne).
+    Pole \texttt{quantity} jest liczbą wolnych miejsc i jest wyliczane przez serwer; nie można go
+    zmienić przez \texttt{/update}. Przy tworzeniu pole \texttt{available} jest ignorowane,
+    a \texttt{seats} nie może być puste. Etykieta miejsca jest unikalna w obrębie oferty bazowej,
+    we wszystkich jej pulach miejsc,
+  \item \texttt{discount} -- zniżka, czyli oferta o cenie $0$, która obniża o \texttt{percentOff}
+    procent cenę pozycji oferty bazowej (naliczanie jest kolejnym etapem prac),
+  \item żadne z nich -- dodatek do oferty bazowej.
+\end{itemize}
+Oferta bazowa musi być ofertą zwykłą (nie pochodną), tego samego sprzedawcy i w tej samej walucie. Pule miejsc można dodawać tylko do oferty z \texttt{seatMode} równym
+\texttt{REQUIRED}.
+Powiązanie z ofertą bazową ustawia się przy tworzeniu i nie można go później zmienić.

@@ -55,7 +55,7 @@ REST API do rezerwowania biletów na wydarzenia (koncerty spektakle itp.)
 
 ## Oferty pochodne – Miejsca i Zniżki
 
-- [ ] Weryfikacja zależności między ofertami
+- [X] Weryfikacja zależności między ofertami
 
       Zaimplementować katalog model i reguły dla ofert wymagających posiadania usługi bazowej (np. zniżka lub wybór miejsca).
 

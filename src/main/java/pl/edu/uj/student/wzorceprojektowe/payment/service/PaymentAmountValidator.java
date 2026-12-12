@@ -1,13 +1,10 @@
 package pl.edu.uj.student.wzorceprojektowe.payment.service;
 
-import java.math.BigDecimal;
-import java.util.List;
 import org.springframework.stereotype.Service;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Money;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Payment;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.*;
+
+import java.util.List;
 
 @Service
 public class PaymentAmountValidator {
@@ -33,7 +30,7 @@ public class PaymentAmountValidator {
   private static Money calculateReservationBalance(Reservation reservation, String currency) {
     return reservation.items().stream()
         .filter(item -> item.orderItemReservationStatus() == ReservationStatus.RESERVED)
-        .map(item -> item.offerSnapshot().price().multiply(BigDecimal.valueOf(item.quantity())))
+        .map(OrderItem::amount)
         .reduce(Money.zero(currency), Money::add);
   }
 

@@ -1,6 +1,7 @@
 DROP TABLE IF EXISTS payment;
 DROP TABLE IF EXISTS reservation;
 DROP TABLE IF EXISTS client;
+DROP TABLE IF EXISTS seat;
 DROP TABLE IF EXISTS offer;
 DROP TABLE IF EXISTS vendor;
 
@@ -22,8 +23,23 @@ CREATE TABLE offer
     description TEXT    NOT NULL,
     quantity    INTEGER NOT NULL CHECK (quantity >= 0),
     version     INTEGER NOT NULL CHECK (version >= 0),
-    participant_mode TEXT NOT NULL DEFAULT 'NONE' CHECK (participant_mode IN ('NONE', 'NAMED', 'GROUP'))
+    participant_mode TEXT NOT NULL DEFAULT 'NONE' CHECK (participant_mode IN ('NONE', 'NAMED', 'GROUP')),
+    seat_mode        TEXT NOT NULL DEFAULT 'NONE' CHECK (seat_mode IN ('NONE', 'REQUIRED')),
+    parent_offer_id  TEXT REFERENCES offer (id),
+    discount_percent TEXT
 );
+
+CREATE TABLE seat
+(
+    offer_id        TEXT NOT NULL REFERENCES offer (id) ON DELETE CASCADE,
+    parent_offer_id TEXT NOT NULL,
+    label           TEXT NOT NULL,
+    line_id         TEXT,
+    PRIMARY KEY (offer_id, label),
+    UNIQUE (parent_offer_id, label)
+);
+
+CREATE INDEX seat_line_id_idx ON seat (line_id);
 
 CREATE TABLE client
 (

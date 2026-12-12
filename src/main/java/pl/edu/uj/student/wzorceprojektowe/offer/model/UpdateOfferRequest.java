@@ -2,6 +2,7 @@ package pl.edu.uj.student.wzorceprojektowe.offer.model;
 
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Money;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.ParticipantMode;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.SeatMode;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Vendor;
 
 /**
@@ -11,7 +12,18 @@ import pl.edu.uj.student.wzorceprojektowe.shared.model.Vendor;
  */
 public record UpdateOfferRequest(
     String id, String name, Vendor vendor, Money price, String description, Integer quantity,
-    ParticipantMode participantMode) {
+    ParticipantMode participantMode, SeatMode seatMode) {
+
+  public UpdateOfferRequest(
+      String id,
+      String name,
+      Vendor vendor,
+      Money price,
+      String description,
+      Integer quantity,
+      ParticipantMode participantMode) {
+    this(id, name, vendor, price, description, quantity, participantMode, null);
+  }
 
   public UpdateOfferRequest(
       String id,
@@ -20,6 +32,6 @@ public record UpdateOfferRequest(
       Money price,
       String description,
       Integer quantity) {
-    this(id, name, vendor, price, description, quantity, null);
+    this(id, name, vendor, price, description, quantity, null, null);
   }
 }

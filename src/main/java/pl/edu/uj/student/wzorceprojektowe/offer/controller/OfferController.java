@@ -1,18 +1,20 @@
 package pl.edu.uj.student.wzorceprojektowe.offer.controller;
 
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.*;
 import pl.edu.uj.student.wzorceprojektowe.offer.exception.OfferNotFoundException;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
 import pl.edu.uj.student.wzorceprojektowe.offer.model.UpdateOfferRequest;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferChangeService;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferCreateService;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferSearchService;
+import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/offer")
@@ -31,8 +33,9 @@ public class OfferController {
   @GetMapping("/search")
   public List<Offer> search(
       @RequestParam(required = false, defaultValue = "") String name,
-      @RequestParam(required = false, defaultValue = "") String vendor) {
-    return offerSearchService.searchByNameAndVendor(name, vendor);
+      @RequestParam(required = false, defaultValue = "") String vendor,
+      @RequestParam(required = false, defaultValue = "") String parentId) {
+    return offerSearchService.search(name, vendor, parentId);
   }
 
   @PostMapping("/create")
@@ -65,9 +68,8 @@ public class OfferController {
     return notFound(e);
   }
 
-  @ExceptionHandler(OptimisticLockingFailureException.class)
-  public ErrorResponse handleOptimisticLockingFailureException(
-      OptimisticLockingFailureException e) {
+  @ExceptionHandler({OptimisticLockingFailureException.class, RequestConflictException.class})
+  public ErrorResponse handleConflictException(RuntimeException e) {
     return conflict(e);
   }
 

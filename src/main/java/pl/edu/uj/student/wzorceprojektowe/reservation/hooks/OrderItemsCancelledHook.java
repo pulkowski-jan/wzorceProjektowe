@@ -1,18 +1,24 @@
 package pl.edu.uj.student.wzorceprojektowe.reservation.hooks;
 
-import java.util.*;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferChangeService;
+import pl.edu.uj.student.wzorceprojektowe.offer.service.SeatService;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.OrderItem;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
+
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
 public class OrderItemsCancelledHook implements ReservationUpdateObserver {
   private final OfferChangeService offerChangeService;
+  private final SeatService seatService;
 
   @Override
   public Reservation handleReservationUpdate(
@@ -23,6 +29,7 @@ public class OrderItemsCancelledHook implements ReservationUpdateObserver {
     updatedCancelledItems.removeAll(oldCancelledItems);
     if (!updatedCancelledItems.isEmpty()) {
       releaseStock(updatedReservation, updatedCancelledItems);
+      seatService.release(updatedCancelledItems);
     }
     return updatedReservation;
   }

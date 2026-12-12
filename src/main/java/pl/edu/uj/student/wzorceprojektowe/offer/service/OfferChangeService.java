@@ -3,6 +3,7 @@ package pl.edu.uj.student.wzorceprojektowe.offer.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import pl.edu.uj.student.wzorceprojektowe.offer.exception.OfferNotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.offer.model.UpdateOfferRequest;
 import pl.edu.uj.student.wzorceprojektowe.offer.repository.OfferRepository;
@@ -10,6 +11,7 @@ import pl.edu.uj.student.wzorceprojektowe.offer.util.OfferValidator;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.OfferKind;
 
 import java.util.Objects;
 
@@ -31,12 +33,25 @@ public class OfferChangeService {
     if (request.participantMode() != null && request.participantMode() != existingOffer.participantMode()) {
       throw new RequestValidationException("Participant mode cannot be changed");
     }
+    if (request.seatMode() != null && request.seatMode() != existingOffer.seatMode()) {
+      throw new RequestValidationException("Seat mode cannot be changed");
+    }
+    if (existingOffer.kind() == OfferKind.SEAT
+        && request.quantity() != null
+        && request.quantity() != existingOffer.quantity()) {
+      throw new RequestValidationException("Seat offer quantity follows from its free seats");
+    }
     Offer newOffer = mergeOffers(existingOffer, request);
     offerValidator.validateOffer(newOffer);
     return offerRepository.update(newOffer);
   }
 
+  @Transactional
   public Offer deleteOffer(String offerId) {
+    if (offerRepository.hasDerivedOffers(offerId)) {
+      throw new RequestConflictException(
+          "Offer %s has derived offers and cannot be deleted".formatted(offerId));
+    }
     return offerRepository
         .deleteById(offerId)
         .orElseThrow(
@@ -54,7 +69,8 @@ public class OfferChangeService {
     }
     Offer updated = new Offer(
         offer.id(), offer.name(), offer.vendor(), offer.price(), offer.description(),
-        offer.quantity() - quantity, offer.version(), offer.participantMode());
+        offer.quantity() - quantity, offer.version(), offer.participantMode(),
+        offer.derivativeInfo(), offer.seatMode());
     offerValidator.validateOffer(updated);
     offerRepository.update(updated);
     return offer;
@@ -76,6 +92,8 @@ public class OfferChangeService {
         Objects.requireNonNullElse(request.description(), existingOffer.description()),
         request.quantity() != null ? request.quantity() : existingOffer.quantity(),
         existingOffer.version(),
-        existingOffer.participantMode());
+        existingOffer.participantMode(),
+        existingOffer.derivativeInfo(),
+        existingOffer.seatMode());
   }
 }

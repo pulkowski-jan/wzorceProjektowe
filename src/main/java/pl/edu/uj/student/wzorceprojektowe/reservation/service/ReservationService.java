@@ -1,13 +1,11 @@
 package pl.edu.uj.student.wzorceprojektowe.reservation.service;
 
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferChangeService;
+import pl.edu.uj.student.wzorceprojektowe.offer.service.SeatService;
 import pl.edu.uj.student.wzorceprojektowe.reservation.client.exception.ClientNotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.reservation.client.service.ClientService;
 import pl.edu.uj.student.wzorceprojektowe.reservation.exception.ReservationNotFoundException;
@@ -16,11 +14,17 @@ import pl.edu.uj.student.wzorceprojektowe.reservation.model.CreateReservationReq
 import pl.edu.uj.student.wzorceprojektowe.reservation.participant.ParticipantRuleRegistry;
 import pl.edu.uj.student.wzorceprojektowe.reservation.repository.ReservationRepository;
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.CreateReservationRequestValidator;
+import pl.edu.uj.student.wzorceprojektowe.reservation.util.DerivativeDependencyValidator;
+import pl.edu.uj.student.wzorceprojektowe.reservation.util.DiscountPricer;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.OrderItem;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +35,9 @@ public class ReservationService {
   private final ParticipantRuleRegistry participantRules;
   private final CreateReservationRequestValidator createReservationRequestValidator;
   private final List<ReservationUpdateObserver> reservationUpdateObservers;
+  private final DerivativeDependencyValidator derivativeDependencyValidator;
+  private final SeatService seatService;
+  private final DiscountPricer discountPricer;
 
   @Transactional
   public Reservation create(CreateReservationRequest request) {
@@ -49,8 +56,9 @@ public class ReservationService {
     Map<String, Offer> offerSnapshots = new LinkedHashMap<>();
     for (var entry : quantities.entrySet()) {
       Offer offer = offerChangeService.reserveQuantity(entry.getKey(), entry.getValue());
-      offerSnapshots.put(offer.id(), offer);
+      offerSnapshots.put(offer.id(), offer.asSnapshot());
     }
+    derivativeDependencyValidator.validate(quantities, offerSnapshots);
 
     List<OrderItem> items = new ArrayList<>();
     for (var item : request.items()) {
@@ -58,15 +66,19 @@ public class ReservationService {
       participantRules
           .forMode(snapshot.participantMode())
           .validate(snapshot, quantity(item), item.participants());
+      String lineId = UUID.randomUUID().toString();
+      List<String> seats = seatService.select(snapshot, quantity(item), item.seats(), lineId);
       items.add(
           new OrderItem(
-              UUID.randomUUID().toString(),
+              lineId,
               snapshot,
               quantity(item),
               now,
               item.participants(),
-              ReservationStatus.RESERVED));
+              ReservationStatus.RESERVED,
+              seats));
     }
+    items = discountPricer.applyDiscounts(items);
     repository.storeItems(id, items);
     return new Reservation(id, request.clientId(), items, ReservationStatus.RESERVED, now, now);
   }
@@ -124,7 +136,9 @@ public class ReservationService {
         item.quantity(),
         now,
         item.participants(),
-        reservationStatus);
+        reservationStatus,
+        item.seats(),
+        item.amount());
   }
 
   private static @NonNull Integer quantity(CreateReservationRequest.Item item) {

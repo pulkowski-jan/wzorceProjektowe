@@ -104,7 +104,8 @@ Rezerwacja przechowuje UUID klienta.
       "participants": [
         {"name": "Jan Kowalski"},
         {"name": "Anna Nowak"}
-      ]
+      ],
+      "seats": ["nieobowiązkowe: etykiety miejsc dla puli miejsc, po jednej na sztukę"]
     }
   ]
 }
@@ -126,6 +127,32 @@ Reguła zależy od \texttt{participantMode} oferty:
   \item \texttt{NONE} i \texttt{GROUP} -- uczestnicy nie są przyjmowani; przekazanie ich kończy się błędem 400.
 \end{itemize}
 Naruszenie reguły cofa całą rezerwację razem z odjętym zapasem.
+
+\paragraph{Oferty pochodne.} Pozycja oferty pochodnej (miejsce, zniżka, dodatek;
+\hyperref[schema:derivative-info]{obiekt DerivativeInfo}) wymaga w tej samej rezerwacji
+pozycji jej oferty bazowej, a łączna liczba sztuk ofert pochodnych danego rodzaju
+nie może przekroczyć liczby sztuk oferty bazowej. Naruszenie kończy się błędem 400.
+
+Jeżeli oferta bazowa ma \texttt{seatMode} równy \texttt{REQUIRED}, to liczba miejsc
+w rezerwacji musi być równa liczbie biletów tej oferty (jedno miejsce na bilet, miejsca mogą
+pochodzić z różnych pul); inaczej zwracany jest błąd 400. Bilety oferty z \texttt{seatMode}
+równym \texttt{NONE} sprzedają się swobodnie do wyczerpania zapasu.
+Pojedynczy bilet może mieć najwyżej jedną zniżkę: liczba sztuk zniżek (łącznie ze wszystkich ofert
+zniżkowych danej oferty bazowej) nie przekracza liczby biletów, a zniżka nie może być ofertą
+bazową innej oferty pochodnej.
+
+\paragraph{Zniżki w cenie.} Każda sztuka pozycji zniżkowej obniża o \texttt{percentOff}
+procent cenę jednego biletu oferty bazowej (kolejne sztuki trafiają na kolejne bilety, każda
+zniżka jest zaokrąglana do pełnych groszy). Pozycja zniżkowa kosztuje $0$, a obniżoną kwotę
+zapisuje serwer w polu \texttt{amount} pozycji oferty bazowej. Pozostałe pozycje (miejsca,
+dodatki) kosztują cenę razy liczbę sztuk.
+
+\paragraph{Miejsca.} Dla pozycji puli miejsc pole \texttt{seats} jest obowiązkowe:
+lista etykiet o długości równej \texttt{quantity}, bez powtórzeń i pustych etykiet
+(błąd 400). Miejsce zajęte lub nieistniejące kończy się błędem 409. Dla pozostałych ofert
+przekazanie \texttt{seats} kończy się błędem 400. Zajęcie miejsc, odjęcie zapasu i utworzenie
+rezerwacji następuje w jednej transakcji. Anulowanie pozycji (także przez wygaśnięcie rezerwacji)
+zwalnia jej miejsca.
 
 Status rezerwacji ustawia wyłącznie serwer: nowa rezerwacja ma zawsze status \texttt{RESERVED}, a status przekazany w żądaniu jest ignorowany, tak jak \texttt{id} czy znaczniki czasu.
 Dozwolone przejścia to

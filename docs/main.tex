@@ -13,6 +13,7 @@
 \usepackage[scale=0.85]{FiraMono}
 \usepackage[scaled=0.95]{helvet}
 \usepackage{makecell}
+\usepackage{array}
 
 \definecolor{docblue}{RGB}{0, 102, 204}
 
@@ -64,7 +65,13 @@ Wzorowy system biletowy to monolityczny REST service.
 \begin{table}[H]
   \centering
   \renewcommand{\arraystretch}{1.3} % Adds vertical padding to rows for readability
-  \begin{tabularx}{\textwidth}{|l|l|l|X|l|}
+  \begin{tabularx}{\textwidth}{@{}
+      |l
+      |l
+      |>{\hsize=0.85\hsize\raggedright\arraybackslash}X
+      |>{\hsize=1.15\hsize\raggedright\arraybackslash}X
+      |>{\raggedright\arraybackslash}p{2.9cm}|
+      @{}}
     \hline
     \textbf{Kolumna} & \textbf{Typ SQL} & \textbf{Ograniczenia} & \textbf{Opis} & \textbf{Odpowiednik API} \\
     \hline
@@ -84,11 +91,43 @@ Wzorowy system biletowy to monolityczny REST service.
     \hline
     version & INTEGER & NOT NULL, $\ge 0$ & Wersja oferty & \texttt{version} \\
     \hline
-    participant\_mode & TEXT & \makecell[tl]{IN (\texttt{NONE, NAMED, GROUP}), \\ DEFAULT \texttt{NONE}} & Tryb danych uczestników & \texttt{participantMode} \\
+    participant\_mode & TEXT & \makecell[tl]{IN (\texttt{NONE}, \texttt{NAMED}, \\ \ \texttt{GROUP}), \\ DEFAULT \texttt{NONE}} & Tryb danych uczestników & \texttt{participantMode} \\
+    \hline
+    seat\_mode & TEXT & \makecell[tl]{IN (\texttt{NONE}, \\ \ \texttt{REQUIRED}), \\ DEFAULT \texttt{NONE}} & Czy bilety wymagają miejsc & \texttt{seatMode} \\
+    \hline
+    parent\_offer\_id & TEXT & FK do \texttt{offer} & Oferta bazowa; ustawione = oferta pochodna & \texttt{derivativeInfo. \allowbreak parentId} \\
+    \hline
+    discount\_percent & TEXT & & Procent zniżki; ustawione = oferta jest zniżką & \texttt{derivativeInfo. \allowbreak discount. \allowbreak percentOff} \\
     \hline
   \end{tabularx}
   \caption{Struktura tabeli \texttt{offer}}
   \label{tab:schema-offer}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\textwidth}{@{}
+      |l
+      |l
+      |>{\hsize=0.85\hsize\raggedright\arraybackslash}X
+      |>{\hsize=1.15\hsize\raggedright\arraybackslash}X
+      |>{\raggedright\arraybackslash}p{2.9cm}|
+      @{}}
+    \hline
+    \textbf{Kolumna} & \textbf{Typ SQL} & \textbf{Ograniczenia} & \textbf{Opis} & \textbf{Odpowiednik API} \\
+    \hline
+    offer\_id & TEXT & PK, FK, ON DELETE CASCADE & Pula miejsc (oferta pochodna) & \texttt{id} oferty \\
+    \hline
+    parent\_offer\_id & TEXT & NOT NULL & Oferta bazowa puli; kopia, by etykieta była unikalna w całej ofercie bazowej & \texttt{derivativeInfo.\allowbreak parentId} \\
+    \hline
+    label & TEXT & PK, UNIQUE z \texttt{parent\_offer\_id} & Etykieta miejsca & \texttt{seats[].label} \\
+    \hline
+    line\_id & TEXT & & \texttt{NULL} = miejsce wolne, inaczej UUID pozycji rezerwacji, która je trzyma & \texttt{seats[]. \allowbreak available} \\
+    \hline
+  \end{tabularx}
+  \caption{Struktura tabeli \texttt{seat}}
+  \label{tab:schema-seat}
 \end{table}
 
 \begin{table}[H]
@@ -121,15 +160,15 @@ Wzorowy system biletowy to monolityczny REST service.
 
 \subsubsection{Endpoint \texttt{/search}}
 
-Metoda: \texttt{GET}. Parametry: \texttt{vendor}, \texttt{name}. Brak ciała zapytania. Zwraca oferty pasujące nazwą i/lub nazwą sprzedawcy do parametrów zapytania. Obowiązkowe jest podanie co najmniej 1 parametru.
+Metoda: \texttt{GET}. Parametry: \texttt{vendor}, \texttt{name}, \texttt{parentId}. Brak ciała zapytania. Zwraca oferty pasujące nazwą, nazwą sprzedawcy i/lub ofertą bazową (\texttt{parentId}, np. pule miejsc z listą miejsc) do parametrów zapytania. Obowiązkowe jest podanie co najmniej 1 parametru.
 
 \subsubsection{Endpoint \texttt{/create}}
 
-Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offer]{obiekt Offer}. Tworzy zadaną ofertę. Pole \texttt{id} jest nieobowiązkowe i ignorowane; pole \texttt{description} może być pustym stringiem; pole \texttt{participantMode} jest nieobowiązkowe i domyślnie ma wartość \texttt{NONE}. Zwraca utworzoną ofertę.
+Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offer]{obiekt Offer}. Tworzy zadaną ofertę. Pole \texttt{id} jest nieobowiązkowe i ignorowane; pole \texttt{description} może być pustym stringiem; pole \texttt{participantMode} jest nieobowiązkowe i domyślnie ma wartość \texttt{NONE}. Zwraca utworzoną ofertę. Dla oferty pochodnej (\hyperref[schema:derivative-info]{obiekt DerivativeInfo}) oferta bazowa musi istnieć (błąd 404), być ofertą zwykłą tego samego sprzedawcy i w tej samej walucie, zniżka musi mieć cenę $0$ i procent z przedziału $(0, 100]$, a pula miejsc co najmniej jedno miejsce z unikalną etykietą i oferta bazowa z \texttt{seatMode} równym \texttt{REQUIRED} (błąd 400); etykieta zajęta już w innej puli tej oferty bazowej daje błąd 409. Dla puli miejsc \texttt{quantity} jest ustawiane na liczbę miejsc.
 
 \subsubsection{Endpoint \texttt{/update}}
 
-Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offer]{obiekt Offer}. Aktualizuje zadaną ofertę. Wszystkie pola poza \texttt{id} są nieobowiązkowe; pole \texttt{vendor} nie musi zostać wypełnione, jeżeli podano pole \texttt{vendor} to musi się ono zgadzać ze stanem dotychczasowym -- nie można go zmieniać. Oferta zostanie zaktualizowana o wszystkie pozostałe pola wypełnione w zapytaniu. Pole \texttt{participantMode}, tak jak \texttt{vendor}, może zostać podane tylko z dotychczasową wartością -- próba zmiany trybu kończy się błędem 400. Zwraca zaktualizowaną ofertę.
+Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offer]{obiekt Offer}. Aktualizuje zadaną ofertę. Wszystkie pola poza \texttt{id} są nieobowiązkowe; pole \texttt{vendor} nie musi zostać wypełnione, jeżeli podano pole \texttt{vendor} to musi się ono zgadzać ze stanem dotychczasowym -- nie można go zmieniać. Oferta zostanie zaktualizowana o wszystkie pozostałe pola wypełnione w zapytaniu. Pola \texttt{participantMode} i \texttt{seatMode}, tak jak \texttt{vendor}, mogą zostać podane tylko z dotychczasową wartością -- próba zmiany trybu kończy się błędem 400. Zwraca zaktualizowaną ofertę.
 
 \subsubsection{Kody odpowiedzi katalogu ofert}
 
@@ -147,14 +186,16 @@ Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offe
     & 404 Not Found & Oferta nie istnieje lub podane \texttt{id} jest nieprawidłowe \\
     \hline
     \texttt{GET /offer/search} & 200 OK & Lista pasujących ofert (może być pusta) \\
-    & 400 Bad Request & Nie podano żadnego parametru (\texttt{name} ani \texttt{vendor}) \\
+    & 400 Bad Request & Nie podano żadnego parametru (\texttt{name}, \texttt{vendor} ani \texttt{parentId}) \\
     \hline
     \texttt{POST /offer/create} & 200 OK & Oferta utworzona \\
-    & 400 Bad Request & Błąd walidacji (np. brakująca nazwa, cena, sprzedawca, ujemna ilość) \\
+    & 400 Bad Request & Błąd walidacji (np. brakująca nazwa, cena, sprzedawca, ujemna ilość, niepoprawna oferta pochodna) \\
+    & 404 Not Found & Oferta bazowa oferty pochodnej nie istnieje \\
+    & 409 Conflict & Etykieta miejsca jest już zajęta w innej puli tej oferty bazowej \\
     \hline
     \texttt{POST /offer/update} & 200 OK & Oferta zaktualizowana \\
     & 404 Not Found & Oferta nie istnieje \\
-    & 400 Bad Request & Błąd walidacji lub próba zmiany sprzedawcy albo trybu rejestracji uczestników \\
+    & 400 Bad Request & Błąd walidacji lub próba zmiany sprzedawcy, trybu rejestracji uczestników, trybu rezerwacji miejsc albo liczby dostępnych miejsc  \\
     \hline
   \end{tabularx}
   \caption{Kody odpowiedzi endpointów katalogu ofert (\texttt{/offer})}
@@ -248,7 +289,7 @@ API sprzedawców jest częścią modułu katalogu ofert. Ścieżka bazowa to \te
     \hline
     offer\_items\_data & TEXT & NOT NULL & Zrzut JSON \hyperref[schema:order-item]{obiektów OrderItem} & \texttt{items} \\
     \hline
-    status & TEXT & \makecell[tl]{IN (\texttt{RESERVED}, \\ \texttt{PAID, CANCELED})} & Status rezerwacji & \texttt{status} \\
+    status & TEXT & \makecell[tl]{IN (\texttt{RESERVED}, \\ \texttt{PAID}, \texttt{CANCELED})} & Status rezerwacji & \texttt{status} \\
     \hline
     create\_timestamp & INTEGER & NOT NULL & Znacznik czasu utworzenia & \texttt{createTimestamp} \\
     \hline
@@ -286,9 +327,9 @@ API sprzedawców jest częścią modułu katalogu ofert. Ścieżka bazowa to \te
     \hline
     currency & TEXT & NOT NULL & Trzyliterowy kod waluty & \texttt{currency} \\
     \hline
-    payment\_method & TEXT & NOT NULL & Metoda płatności -- jedno z \texttt{CARD}, \texttt{CASH}, \texttt{BLIK} \\
+    payment\_method & TEXT & NOT NULL & Metoda płatności -- jedno z \texttt{CARD}, \texttt{CASH}, \texttt{BLIK} & \\
     \hline
-    payment\_method\_details & TEXT & NOT NULL & Zrzut JSON obiektu szczegółów płatności odpowiadającego wartości pola paymentMethod \\
+    payment\_method\_details & TEXT & NOT NULL & Zrzut JSON obiektu szczegółów płatności odpowiadającego wartości pola paymentMethod & \\
     \hline
     payment\_timestamp & INTEGER & NOT NULL & Czas rejestracji wpłaty & \texttt{paymentTimestamp} \\
     \hline

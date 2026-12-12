@@ -44,7 +44,7 @@ public class OfferRepository {
           DELETE FROM offer
           WHERE id = ?
           RETURNING id, name, currency, amount, description, quantity, version, participant_mode,
-                    seat_mode, parent_offer_id, discount_percent, 
+                    seat_mode, parent_offer_id, discount_percent,
                  (SELECT v.name FROM vendor v WHERE v.id = offer.vendor_id) AS vendor_name
           """;
 

@@ -48,10 +48,7 @@ public class OfferChangeService {
 
   @Transactional
   public Offer deleteOffer(String offerId) {
-    if (offerRepository.hasDerivedOffers(offerId)) {
-      throw new RequestConflictException(
-          "Offer %s has derived offers and cannot be deleted".formatted(offerId));
-    }
+    offerRepository.findDerivedIds(offerId).forEach(offerRepository::deleteById);
     return offerRepository
         .deleteById(offerId)
         .orElseThrow(

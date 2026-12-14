@@ -48,8 +48,8 @@ public class OfferRepository {
                  (SELECT v.name FROM vendor v WHERE v.id = offer.vendor_id) AS vendor_name
           """;
 
-  private static final String COUNT_DERIVED_TEMPLATE =
-      "SELECT COUNT(*) FROM offer WHERE parent_offer_id = ?";
+  private static final String SELECT_DERIVED_IDS_TEMPLATE =
+      "SELECT id FROM offer WHERE parent_offer_id = ? ORDER BY rowid";
 
   private final JdbcTemplate jdbc;
   private final SeatRepository seats;
@@ -78,9 +78,8 @@ public class OfferRepository {
             parentId));
   }
 
-  public boolean hasDerivedOffers(String offerId) {
-    Integer count = jdbc.queryForObject(COUNT_DERIVED_TEMPLATE, Integer.class, offerId);
-    return count != null && count > 0;
+  public List<String> findDerivedIds(String offerId) {
+    return jdbc.queryForList(SELECT_DERIVED_IDS_TEMPLATE, String.class, offerId);
   }
 
   public Offer insert(Offer offer) {

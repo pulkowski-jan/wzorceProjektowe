@@ -170,13 +170,30 @@ class DerivedOfferIntegrationTest {
   }
 
   @Test
-  void baseOfferWithDerivedOffersCannotBeDeletedUntilTheyAreGone() throws Exception {
+  void deletingABaseOfferDeletesItsDerivedOffersAndTheirSeats() throws Exception {
+    String base = createSeatedBase(5);
+    String discount = createDiscount(base, "10");
+    String tier = createSeatTier(base, "1A", "2A").get("id").asString();
+    String other = createBase(5);
+
+    response(delete("/offer/{id}", base), null, 200);
+
+    response(get("/offer/{id}", discount), null, 404);
+    response(get("/offer/{id}", tier), null, 404);
+    response(get("/offer/{id}", base), null, 404);
+    assertThat(count("seat")).isZero();
+    assertThat(count("offer")).isEqualTo(1);
+    assertThat(stock(other)).isEqualTo(5);
+  }
+
+  @Test
+  void deletingADerivedOfferLeavesItsBaseOffer() throws Exception {
     String base = createBase(5);
     String discount = createDiscount(base, "10");
 
-    response(delete("/offer/{id}", base), null, 409);
     response(delete("/offer/{id}", discount), null, 200);
-    response(delete("/offer/{id}", base), null, 200);
+
+    assertThat(stock(base)).isEqualTo(5);
   }
 
   @Test
@@ -465,42 +482,198 @@ class DerivedOfferIntegrationTest {
     assertThat(pay(reserved.get("id").asString(), "210.00").getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
-  // ---------------------------------------------------------------- helpers
+  @Test
+  void cancellingABaseLineCancelsItsDerivedLinesAndGivesEverythingBack() throws Exception {
+    String base = createSeatedBase(5);
+    String discount = createDiscount(base, "20");
+    String tier = createSeatTier(base, "1A", "2A", "3A").get("id").asString();
+    String client = createClient();
+    JsonNode reserved =
+        response(
+            post("/reservations"),
+            basket(client, item(base, 2) + "," + item(discount, 1) + "," + seatItem(tier, 2, "1A", "2A")),
+            200);
 
-  /**
-   * Fires all requests at once; returns the HTTP status of each, in request order.
-   */
-  private List<Integer> postConcurrently(List<String> bodies) throws Exception {
-    CountDownLatch ready = new CountDownLatch(bodies.size());
-    CountDownLatch start = new CountDownLatch(1);
-    try (var executor = Executors.newFixedThreadPool(bodies.size())) {
-      List<Future<Integer>> results = new ArrayList<>();
-      for (String body : bodies) {
-        results.add(
-            executor.submit(
-                () -> {
-                  ready.countDown();
-                  if (!start.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("Timed out waiting for concurrent start");
-                  }
-                  return mvc.perform(
-                          post("/reservations")
-                              .contentType(MediaType.APPLICATION_JSON)
-                              .content(body))
-                      .andReturn()
-                      .getResponse()
-                      .getStatus();
-                }));
-      }
-      assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
-      start.countDown();
-      List<Integer> statuses = new ArrayList<>();
-      for (Future<Integer> result : results) {
-        statuses.add(result.get(30, TimeUnit.SECONDS));
-      }
-      return statuses;
-    }
+    JsonNode cancelled = cancelLine(reserved, base, 200);
+
+    assertThat(lineStatus(cancelled, base)).isEqualTo("CANCELED");
+    assertThat(lineStatus(cancelled, discount)).isEqualTo("CANCELED");
+    assertThat(lineStatus(cancelled, tier)).isEqualTo("CANCELED");
+    assertThat(cancelled.get("status").asString()).isEqualTo("CANCELED");
+    assertThat(stock(base)).isEqualTo(5);
+    assertThat(stock(discount)).isEqualTo(5);
+    assertThat(stock(tier)).isEqualTo(3);
+    assertThat(availability(tier)).containsValues(true, true, true);
   }
+
+  @Test
+  void cancellingTheDiscountLineRestoresTheBasePrice() throws Exception {
+    String base = createBase(5);
+    String discount = createDiscount(base, "20");
+    String client = createClient();
+    JsonNode reserved =
+        response(post("/reservations"), basket(client, item(base, 2) + "," + item(discount, 1)), 200);
+    assertThat(lineAmount(reserved, base)).isEqualTo("180.00");
+
+    JsonNode cancelled = cancelLine(reserved, discount, 200);
+
+    assertThat(lineAmount(cancelled, base)).isEqualTo("200.00");
+    assertThat(lineStatus(cancelled, base)).isEqualTo("RESERVED");
+    assertThat(lineStatus(cancelled, discount)).isEqualTo("CANCELED");
+    assertThat(cancelled.get("status").asString()).isEqualTo("RESERVED");
+    assertThat(stock(discount)).isEqualTo(5);
+    assertThat(stock(base)).isEqualTo(3);
+    String id = cancelled.get("id").asString();
+    assertThat(pay(id, "180.00").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(pay(id, "200.00").getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void anAddonLineCanBeCancelledAloneAndItsPriceLeavesTheTotal() throws Exception {
+    String base = createBase(5);
+    String addon =
+        response(
+            post("/offer/create"),
+            """
+                {"name":"Parking","vendor":{"name":"Vendor"},
+                 "price":{"amount":"5","currency":"PLN"},"quantity":5,
+                 "derivativeInfo":{"parentId":"%s"}}
+                """.formatted(base),
+            200)
+            .get("id").asString();
+    String client = createClient();
+    JsonNode reserved =
+        response(post("/reservations"), basket(client, item(base, 2) + "," + item(addon, 2)), 200);
+
+    JsonNode cancelled = cancelLine(reserved, addon, 200);
+
+    assertThat(lineStatus(cancelled, addon)).isEqualTo("CANCELED");
+    assertThat(lineStatus(cancelled, base)).isEqualTo("RESERVED");
+    assertThat(stock(addon)).isEqualTo(5);
+    assertThat(pay(cancelled.get("id").asString(), "200.00").getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void aSeatLineOfAnOfferThatRequiresSeatsCannotBeCancelledAlone() throws Exception {
+    String base = createSeatedBase(5);
+    String tier = createSeatTier(base, "1A", "2A", "3A").get("id").asString();
+    String client = createClient();
+    JsonNode reserved =
+        response(post("/reservations"), basket(client, item(base, 2) + "," + seatItem(tier, 2, "1A", "2A")), 200);
+
+    cancelLine(reserved, tier, 409);
+
+    JsonNode after = response(get("/reservations/{id}", reserved.get("id").asString()), null, 200);
+    assertThat(lineStatus(after, tier)).isEqualTo("RESERVED");
+    assertThat(lineStatus(after, base)).isEqualTo("RESERVED");
+    assertThat(stock(tier)).isEqualTo(1);
+    assertThat(availability(tier)).containsEntry("1A", false).containsEntry("2A", false);
+  }
+
+  @Test
+  void aBaseLineCanOnlyBeCancelledWhileTheRestOfTheReservationStaysValid() throws Exception {
+    String base = createBase(5);
+    String discount = createDiscount(base, "50");
+    String client = createClient();
+    JsonNode reserved =
+        response(
+            post("/reservations"),
+            basket(client, item(base, 1) + "," + item(base, 1) + "," + item(discount, 2)),
+            200);
+    String id = reserved.get("id").asString();
+    String firstBaseLine = reserved.get("items").get(0).get("lineId").asString();
+
+    response(post("/reservations/{id}/items/{lineId}/cancel", id, firstBaseLine), null, 409);
+    assertThat(stock(base)).isEqualTo(3);
+
+    JsonNode withoutDiscounts = cancelLine(reserved, discount, 200);
+    assertThat(withoutDiscounts.get("items").get(0).get("amount").get("amount").asString()).isEqualTo("100.00");
+
+    JsonNode withOneBaseLeft =
+        response(post("/reservations/{id}/items/{lineId}/cancel", id, firstBaseLine), null, 200);
+    assertThat(withOneBaseLeft.get("status").asString()).isEqualTo("RESERVED");
+    assertThat(stock(base)).isEqualTo(4);
+    assertThat(pay(id, "100.00").getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void cancellingALineRejectsUnknownAndAlreadyCancelledAndPaidLines() throws Exception {
+    String base = createBase(5);
+    String client = createClient();
+    JsonNode reserved = response(post("/reservations"), basket(client, item(base, 1)), 200);
+    String id = reserved.get("id").asString();
+    String lineId = reserved.get("items").get(0).get("lineId").asString();
+
+    response(post("/reservations/{id}/items/{lineId}/cancel", id, "missing"), null, 404);
+    response(post("/reservations/{id}/items/{lineId}/cancel", "missing", lineId), null, 404);
+    response(post("/reservations/{id}/items/{lineId}/cancel", id, lineId), null, 200);
+    response(post("/reservations/{id}/items/{lineId}/cancel", id, lineId), null, 409);
+    assertThat(stock(base)).isEqualTo(5);
+
+    JsonNode second = response(post("/reservations"), basket(client, item(base, 1)), 200);
+    assertThat(pay(second.get("id").asString(), "100.00").getStatusCode()).isEqualTo(HttpStatus.OK);
+    response(
+        post(
+            "/reservations/{id}/items/{lineId}/cancel",
+            second.get("id").asString(),
+            second.get("items").get(0).get("lineId").asString()),
+        null,
+        409);
+  }
+
+  @Test
+  void racingLineAndReservationCancelsGiveTicketsBackExactlyOnce() throws Exception {
+    String base = createBase(5);
+    String discount = createDiscount(base, "10");
+    String client = createClient();
+    JsonNode reserved =
+        response(post("/reservations"), basket(client, item(base, 1) + "," + item(discount, 1)), 200);
+    String id = reserved.get("id").asString();
+    String baseLine = lineId(reserved, base);
+    List<MockHttpServletRequestBuilder> requests = new ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      requests.add(post("/reservations/{id}/cancel", id));
+      requests.add(post("/reservations/{id}/items/{lineId}/cancel", id, baseLine));
+    }
+
+    List<Integer> statuses = runConcurrently(requests);
+
+    assertThat(statuses).allMatch(code -> code == 200 || code == 409);
+    assertThat(statuses.stream().filter(code -> code == 200)).hasSize(1);
+    assertThat(stock(base)).isEqualTo(5);
+    assertThat(stock(discount)).isEqualTo(5);
+    assertThat(response(get("/reservations/{id}", id), null, 200).get("status").asString())
+        .isEqualTo("CANCELED");
+  }
+
+  @Test
+  void aPartlyCancelledReservationCanBeCancelledAsAWholeAndPaidForTheRest() throws Exception {
+    String base = createBase(5);
+    String discount = createDiscount(base, "20");
+    String client = createClient();
+    JsonNode first =
+        response(post("/reservations"), basket(client, item(base, 2) + "," + item(discount, 1)), 200);
+    JsonNode second =
+        response(post("/reservations"), basket(client, item(base, 1) + "," + item(discount, 1)), 200);
+    cancelLine(first, discount, 200);
+    cancelLine(second, discount, 200);
+
+    JsonNode cancelled =
+        response(post("/reservations/{id}/cancel", first.get("id").asString()), null, 200);
+
+    assertThat(cancelled.get("status").asString()).isEqualTo("CANCELED");
+    assertThat(lineStatus(cancelled, base)).isEqualTo("CANCELED");
+    assertThat(stock(base)).isEqualTo(4);
+    assertThat(stock(discount)).isEqualTo(5);
+
+    assertThat(pay(second.get("id").asString(), "100.00").getStatusCode()).isEqualTo(HttpStatus.OK);
+    JsonNode paid = response(get("/reservations/{id}", second.get("id").asString()), null, 200);
+    assertThat(paid.get("status").asString()).isEqualTo("PAID");
+    assertThat(lineStatus(paid, base)).isEqualTo("PAID");
+    assertThat(lineStatus(paid, discount)).isEqualTo("CANCELED");
+  }
+
+  // ---------------------------------------------------------------- helpers
 
   /**
    * Base offer that sells freely: no seats.
@@ -536,6 +709,14 @@ class DerivedOfferIntegrationTest {
         post("/offer/create"), derived(parent, "\"seats\":[" + seats + "]", 0, "Vendor"), 200);
   }
 
+  private static String derived(String parent, String shape, int quantity, String vendor) {
+    return """
+        {"name":"Derived","vendor":{"name":"%s"},
+         "price":{"amount":"0","currency":"PLN"},"quantity":%d,
+         "derivativeInfo":{"parentId":"%s",%s}}
+        """.formatted(vendor, quantity, parent, shape);
+  }
+
   private String createDiscount(String parent, String percent) throws Exception {
     return response(
         post("/offer/create"),
@@ -544,12 +725,48 @@ class DerivedOfferIntegrationTest {
         .get("id").asString();
   }
 
-  private static String derived(String parent, String shape, int quantity, String vendor) {
-    return """
-        {"name":"Derived","vendor":{"name":"%s"},
-         "price":{"amount":"0","currency":"PLN"},"quantity":%d,
-         "derivativeInfo":{"parentId":"%s",%s}}
-        """.formatted(vendor, quantity, parent, shape);
+  private List<Integer> postConcurrently(List<String> bodies) throws Exception {
+    List<MockHttpServletRequestBuilder> requests = new ArrayList<>();
+    for (String body : bodies) {
+      requests.add(post("/reservations").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+    return runConcurrently(requests);
+  }
+
+  private List<Integer> runConcurrently(List<MockHttpServletRequestBuilder> requests)
+      throws Exception {
+    CountDownLatch ready = new CountDownLatch(requests.size());
+    CountDownLatch start = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(requests.size())) {
+      List<Future<Integer>> results = new ArrayList<>();
+      for (MockHttpServletRequestBuilder request : requests) {
+        results.add(
+            executor.submit(
+                () -> {
+                  ready.countDown();
+                  if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting for concurrent start");
+                  }
+                  return mvc.perform(request).andReturn().getResponse().getStatus();
+                }));
+      }
+      assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+      start.countDown();
+      List<Integer> statuses = new ArrayList<>();
+      for (Future<Integer> result : results) {
+        statuses.add(result.get(30, TimeUnit.SECONDS));
+      }
+      return statuses;
+    }
+  }
+
+  private JsonNode cancelLine(JsonNode reservation, String offerId, int expectedStatus) {
+    return response(post(
+            "/reservations/{id}/items/{lineId}/cancel",
+            reservation.get("id").asString(),
+            lineId(reservation, offerId)),
+        null,
+        expectedStatus);
   }
 
   private java.util.Map<String, Boolean> availability(String tier) throws Exception {
@@ -561,12 +778,30 @@ class DerivedOfferIntegrationTest {
     return result;
   }
 
+  private static String lineId(JsonNode reservation, String offerId) {
+    for (JsonNode line : reservation.get("items")) {
+      if (line.get("offerSnapshot").get("id").asString().equals(offerId)) {
+        return line.get("lineId").asString();
+      }
+    }
+    throw new AssertionError("no line for " + offerId);
+  }
+
   private static java.util.List<String> seatsOfLine(JsonNode reservation, String offerId) {
     for (JsonNode line : reservation.get("items")) {
       if (line.get("offerSnapshot").get("id").asString().equals(offerId)) {
         java.util.List<String> seats = new java.util.ArrayList<>();
         line.get("seats").forEach(seat -> seats.add(seat.asString()));
         return seats;
+      }
+    }
+    throw new AssertionError("no line for " + offerId);
+  }
+
+  private static String lineStatus(JsonNode reservation, String offerId) {
+    for (JsonNode line : reservation.get("items")) {
+      if (line.get("offerSnapshot").get("id").asString().equals(offerId)) {
+        return line.get("orderItemReservationStatus").asString();
       }
     }
     throw new AssertionError("no line for " + offerId);

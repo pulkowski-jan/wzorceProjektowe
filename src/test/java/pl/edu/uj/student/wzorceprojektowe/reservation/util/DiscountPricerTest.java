@@ -82,12 +82,36 @@ class DiscountPricerTest {
     assertThat(amounts(pricer.applyDiscounts(lines))).containsExactly("90.00", "30.00", "0.00");
   }
 
+  @Test
+  void aCancelledDiscountLineTakesNothingOffAndAnOldReductionIsUndone() {
+    OrderItem reduced = line("l1", base("base", "100.00"), 2).withAmount(new Money("PLN", "180.00"));
+    OrderItem cancelledDiscount = cancelled("l2", discount("d20", "base", "20"), 1);
+
+    var priced = pricer.applyDiscounts(List.of(reduced, cancelledDiscount));
+
+    assertThat(amounts(priced)).containsExactly("200.00", "0.00");
+  }
+
+  @Test
+  void aCancelledBaseLineIsLeftAloneAndTheDiscountLandsOnAnActiveOne() {
+    Offer base = base("base", "100.00");
+    var lines =
+        List.of(
+            cancelled("l1", base, 1), line("l2", base, 1), line("l3", discount("d50", "base", "50"), 1));
+
+    assertThat(amounts(pricer.applyDiscounts(lines))).containsExactly("100.00", "50.00", "0.00");
+  }
+
   private static List<String> amounts(List<OrderItem> lines) {
     return lines.stream().map(line -> line.amount().getAmountAsString()).toList();
   }
 
   private static OrderItem line(String lineId, Offer offer, int quantity) {
     return new OrderItem(lineId, offer, quantity, NOW, List.of(), ReservationStatus.RESERVED);
+  }
+
+  private static OrderItem cancelled(String lineId, Offer offer, int quantity) {
+    return new OrderItem(lineId, offer, quantity, NOW, List.of(), ReservationStatus.CANCELED);
   }
 
   private static Offer base(String id, String price) {

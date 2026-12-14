@@ -59,7 +59,7 @@ REST API do rezerwowania biletów na wydarzenia (koncerty spektakle itp.)
 
       Zaimplementować katalog model i reguły dla ofert wymagających posiadania usługi bazowej (np. zniżka lub wybór miejsca).
 
-- [ ] Kaskadowe usuwanie ofert pochodnych
+- [X] Kaskadowe usuwanie ofert pochodnych
 
       Anulowanie oferty bazowej musi wywołać anulowanie jej pochodnych
 

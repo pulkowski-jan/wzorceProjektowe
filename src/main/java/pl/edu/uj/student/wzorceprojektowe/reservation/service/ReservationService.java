@@ -16,6 +16,7 @@ import pl.edu.uj.student.wzorceprojektowe.reservation.repository.ReservationRepo
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.CreateReservationRequestValidator;
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.DerivativeDependencyValidator;
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.DiscountPricer;
+import pl.edu.uj.student.wzorceprojektowe.reservation.util.LineCancellationPlanner;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.OrderItem;
@@ -38,6 +39,7 @@ public class ReservationService {
   private final DerivativeDependencyValidator derivativeDependencyValidator;
   private final SeatService seatService;
   private final DiscountPricer discountPricer;
+  private final LineCancellationPlanner lineCancellationPlanner;
 
   @Transactional
   public Reservation create(CreateReservationRequest request) {
@@ -96,15 +98,46 @@ public class ReservationService {
 
   @Transactional
   public Reservation changeItemsStatus(String reservationId, ReservationStatus reservationStatus) {
-    if (!repository.lockForUpdate(reservationId)) {
-      throw new ReservationNotFoundException("Reservation not found: " + reservationId);
-    }
-    Reservation reservation = findById(reservationId);
+    Reservation reservation = lockAndLoad(reservationId);
+    Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    boolean hasActiveItem =
+        reservation.items().stream()
+            .anyMatch(item -> item.orderItemReservationStatus() == ReservationStatus.RESERVED);
+    List<OrderItem> updatedItems =
+        reservation.items().stream()
+            .map(
+                item ->
+                    hasActiveItem && item.orderItemReservationStatus() == ReservationStatus.CANCELED
+                        ? item
+                        : updateItemStatus(reservationStatus, item, now))
+            .toList();
+    return save(reservation, updatedItems, now);
+  }
+
+  @Transactional
+  public Reservation cancelItem(String reservationId, String lineId) {
+    Reservation reservation = lockAndLoad(reservationId);
+    Set<String> linesToCancel = lineCancellationPlanner.plan(reservation.items(), lineId);
     Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     List<OrderItem> updatedItems =
         reservation.items().stream()
-            .map(item -> updateItemStatus(reservationStatus, item, now))
+            .map(
+                item ->
+                    linesToCancel.contains(item.lineId())
+                        ? updateItemStatus(ReservationStatus.CANCELED, item, now)
+                        : item)
             .toList();
+    return save(reservation, discountPricer.applyDiscounts(updatedItems), now);
+  }
+
+  private Reservation lockAndLoad(String reservationId) {
+    if (!repository.lockForUpdate(reservationId)) {
+      throw new ReservationNotFoundException("Reservation not found: " + reservationId);
+    }
+    return findById(reservationId);
+  }
+
+  private Reservation save(Reservation reservation, List<OrderItem> updatedItems, Instant now) {
     Reservation updatedReservation =
         new Reservation(
             reservation.id(),
@@ -118,7 +151,7 @@ public class ReservationService {
     }
     if (!repository.update(updatedReservation)) {
       throw new IllegalStateException(
-          "Could not update order items for reservation " + reservationId);
+          "Could not update order items for reservation " + reservation.id());
     }
     return updatedReservation;
   }

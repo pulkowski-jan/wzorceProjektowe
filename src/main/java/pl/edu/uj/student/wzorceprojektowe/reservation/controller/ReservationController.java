@@ -1,6 +1,5 @@
 package pl.edu.uj.student.wzorceprojektowe.reservation.controller;
 
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -13,6 +12,8 @@ import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictExcept
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
 import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/reservations")
@@ -28,6 +29,11 @@ public class ReservationController {
   @PostMapping("/{id}/cancel")
   public Reservation cancel(@PathVariable String id) {
     return service.changeItemsStatus(id, ReservationStatus.CANCELED);
+  }
+
+  @PostMapping("/{id}/items/{lineId}/cancel")
+  public Reservation cancelItem(@PathVariable String id, @PathVariable String lineId) {
+    return service.cancelItem(id, lineId);
   }
 
   @GetMapping("/{id}")

@@ -49,6 +49,12 @@ public record OrderItem(
         seats, null);
   }
 
+  public OrderItem withParticipants(List<Participant> newParticipants) {
+    return new OrderItem(
+            lineId, offerSnapshot, quantity, timestamp, newParticipants, orderItemReservationStatus,
+            seats, amount);
+  }
+
   public OrderItem withAmount(Money newAmount) {
     return new OrderItem(
         lineId, offerSnapshot, quantity, timestamp, participants, orderItemReservationStatus,

@@ -32,6 +32,11 @@ public class NamedParticipantRule implements ParticipantRule {
   }
 
   @Override
+  public boolean takesParticipants() {
+    return true;
+  }
+
+  @Override
   public void validate(Offer offer, int quantity, List<Participant> participants) {
     if (participants.size() != quantity) {
       throw new RequestValidationException(

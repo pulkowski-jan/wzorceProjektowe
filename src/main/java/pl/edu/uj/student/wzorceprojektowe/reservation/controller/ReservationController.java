@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.*;
 import pl.edu.uj.student.wzorceprojektowe.reservation.model.CreateReservationRequest;
+import pl.edu.uj.student.wzorceprojektowe.reservation.model.UpdateParticipantsRequest;
 import pl.edu.uj.student.wzorceprojektowe.reservation.service.ReservationService;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.NotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
@@ -34,6 +35,14 @@ public class ReservationController {
   @PostMapping("/{id}/items/{lineId}/cancel")
   public Reservation cancelItem(@PathVariable String id, @PathVariable String lineId) {
     return service.cancelItem(id, lineId);
+  }
+
+  @PutMapping("/{id}/items/{lineId}/participants")
+  public Reservation updateParticipants(
+          @PathVariable String id,
+          @PathVariable String lineId,
+          @RequestBody UpdateParticipantsRequest request) {
+    return service.updateParticipants(id, lineId, request.participants());
   }
 
   @GetMapping("/{id}")

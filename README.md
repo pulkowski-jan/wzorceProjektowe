@@ -63,7 +63,7 @@ REST API do rezerwowania biletów na wydarzenia (koncerty spektakle itp.)
 
       Anulowanie oferty bazowej musi wywołać anulowanie jej pochodnych
 
-- [ ] Edycja danych uczestników na bilecie
+- [X] Edycja danych uczestników na bilecie
 
       Udostępnić możliwość aktualizacji danych przypisanych do biletu o ile pozwala oferta.
 

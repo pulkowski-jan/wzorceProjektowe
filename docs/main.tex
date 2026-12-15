@@ -182,7 +182,7 @@ Metoda: \texttt{POST}. Brak parametrów. Ciało zapytania: \hyperref[schema:offe
     \texttt{GET /offer/\{id\}} & 200 OK & Oferta znaleziona i zwrócona \\
     & 404 Not Found & Oferta nie istnieje lub podane \texttt{id} jest nieprawidłowe \\
     \hline
-    \texttt{DELETE /offer/\{id\}} & 200 OK & Oferta usunięta i zwrócona \\
+    \texttt{DELETE /offer/\{id\}} & 200 OK & Oferta usunięta i zwrócona; usunięcie oferty bazowej usuwa także jej oferty pochodne wraz z miejscami. Rezerwacje nie są zmieniane, bo przechowują zrzut oferty \\
     & 404 Not Found & Oferta nie istnieje lub podane \texttt{id} jest nieprawidłowe \\
     \hline
     \texttt{GET /offer/search} & 200 OK & Lista pasujących ofert (może być pusta) \\

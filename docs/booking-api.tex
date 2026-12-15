@@ -88,6 +88,8 @@ Rezerwacja przechowuje UUID klienta.
     \hline
     \texttt{/reservations/\{id\}/cancel} & \texttt{POST} & Anuluje rezerwację: wszystkie jej pozycje przechodzą do \texttt{CANCELED}, a zarezerwowane sztuki wracają do ofert. Nie przyjmuje treści; zwraca zaktualizowaną rezerwację. \\
     \hline
+    \texttt{/reservations/\{id\}/items/\{lineId\}/cancel} & \texttt{POST} & Anuluje jedną pozycję rezerwacji (zasady w sekcji \ref{sec:line-cancel}). Nie przyjmuje treści; zwraca zaktualizowaną rezerwację. \\
+    \hline
   \end{tabularx}
   \caption{Endpointy API rezerwacji (\texttt{/reservations})}
   \label{tab:reservation-endpoints}
@@ -182,10 +184,35 @@ Każda zmiana statusu zwiększa wersję rezerwacji i aktualizuje \texttt{lastMod
     \hline
     \texttt{POST /reservations/\{id\}/cancel} & 409 Conflict & Rezerwacja jest już opłacona lub anulowana (ponowne anulowanie też kończy się błędem 409 i nie zwraca zapasu drugi raz). \\
     \hline
+    \makecell[tl]{\texttt{POST /reservations/\{id\}/items/} \\ \ \texttt{\{lineId\}/cancel}} & 409 Conflict & Pozycja nie jest już zarezerwowana (opłacona lub anulowana) albo po jej anulowaniu rezerwacja naruszałaby zasady ofert pochodnych. \\
+    \hline
   \end{tabularx}
   \caption{Kody odpowiedzi endpointów rezerwacji}
   \label{tab:reservation-response-codes}
 \end{table}
+
+\subsection{Anulowanie pojedynczej pozycji}
+\label{sec:line-cancel}
+
+Endpoint \texttt{POST /reservations/\{id\}/items/\{lineId\}/cancel} anuluje jedną pozycję
+rezerwacji, która jest jeszcze w stanie \texttt{RESERVED}. Jej sztuki i miejsca wracają do ofert.
+Po anulowaniu rezerwacja musi nadal spełniać zasady ofert pochodnych (wymagana oferta bazowa,
+liczba sztuk pochodnych nie większa niż bazowych, jedno miejsce na bilet przy
+\texttt{seatMode} równym \texttt{REQUIRED}):
+\begin{itemize}
+  \item anulowanie ostatniej aktywnej pozycji oferty bazowej anuluje też wszystkie aktywne pozycje
+    jej ofert pochodnych (zniżki, miejsca, dodatki),
+  \item jeżeli po anulowaniu zostaje jeszcze aktywna pozycja tej samej oferty bazowej, a pozostałe
+    pozycje pochodne nie mieszczą się w jej liczbie sztuk, zwracany jest błąd 409 -- najpierw
+    trzeba anulować pozycje pochodne,
+  \item pozycję miejsc oferty z \texttt{seatMode} równym \texttt{REQUIRED} można anulować tylko
+    razem z biletami (błąd 409 przy próbie anulowania samej pozycji miejsc),
+  \item zniżkę i dodatek można anulować osobno; kwoty pozostałych pozycji są wtedy liczone od
+    nowa, więc anulowanie zniżki przywraca pełną cenę biletów,
+  \item rezerwacja pozostaje \texttt{RESERVED}, dopóki ma aktywną pozycję; po anulowaniu
+    ostatniej staje się \texttt{CANCELED}.
+\end{itemize}
+Płatność obejmuje tylko pozycje \texttt{RESERVED}.
 
 \subsection{Walidacja, spójność i zapis koszyka}
 

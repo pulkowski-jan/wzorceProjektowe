@@ -90,6 +90,8 @@ Rezerwacja przechowuje UUID klienta.
     \hline
     \texttt{/reservations/\{id\}/items/\{lineId\}/cancel} & \texttt{POST} & Anuluje jedną pozycję rezerwacji (zasady w sekcji \ref{sec:line-cancel}). Nie przyjmuje treści; zwraca zaktualizowaną rezerwację. \\
     \hline
+    \texttt{/reservations/\{id\}/items/\{lineId\}/participants} & \texttt{PUT} & Zastępuje listę uczestników pozycji (zasady w sekcji \ref{sec:participants-edit}). Ciało: \texttt{\{"participants": [\{"name": "..."\}, ...]\}}; zwraca zaktualizowaną rezerwację. \\
+    \hline
   \end{tabularx}
   \caption{Endpointy API rezerwacji (\texttt{/reservations})}
   \label{tab:reservation-endpoints}
@@ -186,10 +188,23 @@ Każda zmiana statusu zwiększa wersję rezerwacji i aktualizuje \texttt{lastMod
     \hline
     \makecell[tl]{\texttt{POST /reservations/\{id\}/items/} \\ \ \texttt{\{lineId\}/cancel}} & 409 Conflict & Pozycja nie jest już zarezerwowana (opłacona lub anulowana) albo po jej anulowaniu rezerwacja naruszałaby zasady ofert pochodnych. \\
     \hline
+    \makecell[tl]{\texttt{PUT /reservations/\{id\}/items/} \\ \ \texttt{lineId\}/participants}} & 400 Bad Request & Oferta nie przyjmuje danych uczestników (tryb \texttt{NONE} lub \texttt{GROUP}) albo lista nie spełnia reguł trybu \texttt{NAMED} (liczba uczestników różna od liczby biletów, pusta lub zbyt długa nazwa). \\
+    \hline
+    \makecell[tl]{\texttt{PUT /reservations/\{id\}/items/} \\ \ \texttt{\{lineId\}/participants}} & 409 Conflict & Pozycja jest anulowana. \\
   \end{tabularx}
   \caption{Kody odpowiedzi endpointów rezerwacji}
   \label{tab:reservation-response-codes}
 \end{table}
+
+\subsection{Edycja danych uczestników}
+\label{sec:participants-edit}
+
+Endpoint \texttt{PUT /reservations/\{id\}/items/\{lineId\}/participants} zastępuje całą listę
+uczestników jednej pozycji. Dane uczestników przyjmują tylko pozycje ofert z \texttt{participantMode}
+równym \texttt{NAMED}; lista przechodzi tę samą walidację co przy tworzeniu rezerwacji
+(jeden uczestnik na bilet, niepusta nazwa do 255 znaków). Edytować można pozycje w stanie
+\texttt{RESERVED} oraz \texttt{PAID}, ale nie \texttt{CANCELED}. Edycja nie zmienia ceny, zapasu
+ani statusu pozycji i jest wykonywana pod tą samą blokadą rezerwacji co płatność i anulowanie.
 
 \subsection{Anulowanie pojedynczej pozycji}
 \label{sec:line-cancel}

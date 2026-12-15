@@ -8,9 +8,11 @@ import pl.edu.uj.student.wzorceprojektowe.offer.service.OfferChangeService;
 import pl.edu.uj.student.wzorceprojektowe.offer.service.SeatService;
 import pl.edu.uj.student.wzorceprojektowe.reservation.client.exception.ClientNotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.reservation.client.service.ClientService;
+import pl.edu.uj.student.wzorceprojektowe.reservation.exception.OrderItemNotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.reservation.exception.ReservationNotFoundException;
 import pl.edu.uj.student.wzorceprojektowe.reservation.hooks.ReservationUpdateObserver;
 import pl.edu.uj.student.wzorceprojektowe.reservation.model.CreateReservationRequest;
+import pl.edu.uj.student.wzorceprojektowe.reservation.participant.ParticipantRule;
 import pl.edu.uj.student.wzorceprojektowe.reservation.participant.ParticipantRuleRegistry;
 import pl.edu.uj.student.wzorceprojektowe.reservation.repository.ReservationRepository;
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.CreateReservationRequestValidator;
@@ -18,10 +20,8 @@ import pl.edu.uj.student.wzorceprojektowe.reservation.util.DerivativeDependencyV
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.DiscountPricer;
 import pl.edu.uj.student.wzorceprojektowe.reservation.util.LineCancellationPlanner;
 import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestConflictException;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Offer;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.OrderItem;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.Reservation;
-import pl.edu.uj.student.wzorceprojektowe.shared.model.ReservationStatus;
+import pl.edu.uj.student.wzorceprojektowe.shared.exception.RequestValidationException;
+import pl.edu.uj.student.wzorceprojektowe.shared.model.*;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -128,6 +128,34 @@ public class ReservationService {
                         : item)
             .toList();
     return save(reservation, discountPricer.applyDiscounts(updatedItems), now);
+  }
+
+  @Transactional
+  public Reservation updateParticipants(
+          String reservationId, String lineId, List<Participant> participants) {
+    Reservation reservation = lockAndLoad(reservationId);
+    OrderItem target =
+            reservation.items().stream()
+                    .filter(item -> item.lineId().equals(lineId))
+                    .findFirst()
+                    .orElseThrow(() -> new OrderItemNotFoundException("Item not found: " + lineId));
+    if (target.orderItemReservationStatus() == ReservationStatus.CANCELED) {
+      throw new RequestConflictException(
+              "Participants of cancelled item %s cannot be changed".formatted(lineId));
+    }
+    Offer snapshot = target.offerSnapshot();
+    ParticipantRule rule = participantRules.forMode(snapshot.participantMode());
+    if (!rule.takesParticipants()) {
+      throw new RequestValidationException(
+              "Offer %s (%s) does not accept participants"
+                      .formatted(snapshot.id(), snapshot.participantMode()));
+    }
+    rule.validate(snapshot, target.quantity(), participants);
+    List<OrderItem> updatedItems =
+            reservation.items().stream()
+                    .map(item -> item.lineId().equals(lineId) ? item.withParticipants(participants) : item)
+                    .toList();
+    return save(reservation, updatedItems, Instant.now().truncatedTo(ChronoUnit.MILLIS));
   }
 
   private Reservation lockAndLoad(String reservationId) {

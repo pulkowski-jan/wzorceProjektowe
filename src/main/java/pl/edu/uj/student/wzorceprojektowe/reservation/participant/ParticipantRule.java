@@ -9,5 +9,6 @@ import java.util.List;
 public interface ParticipantRule {
   ParticipantMode mode();
 
+  boolean takesParticipants();
   void validate(Offer offer, int quantity, List<Participant> participants);
 }

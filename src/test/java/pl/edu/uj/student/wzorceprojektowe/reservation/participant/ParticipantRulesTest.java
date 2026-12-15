@@ -100,6 +100,20 @@ class ParticipantRulesTest {
   @Nested
   class Registry {
     @Test
+    void onlyNamedTicketsTakeParticipants() {
+      var registry =
+              new ParticipantRuleRegistry(
+                      List.of(
+                              new GroupParticipantRule(),
+                              new NamedParticipantRule(new PolicyExecutor<>()),
+                              new NoneParticipantRule()));
+
+      assertThat(registry.forMode(ParticipantMode.NAMED).takesParticipants()).isTrue();
+      assertThat(registry.forMode(ParticipantMode.NONE).takesParticipants()).isFalse();
+      assertThat(registry.forMode(ParticipantMode.GROUP).takesParticipants()).isFalse();
+    }
+
+    @Test
     void picksTheRuleForEachMode() {
       var registry =
           new ParticipantRuleRegistry(
